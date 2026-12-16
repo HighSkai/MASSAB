@@ -4,7 +4,8 @@ Usage:
     python setup_ai.py              # llama-server and the default model
     python setup_ai.py --model 2b   # the smaller fallback model instead
 
-Everything goes in bin/ and models/ next to this script. Each download is
+Everything goes in bin/ and models/ next to this script, or in
+%LOCALAPPDATA%\\MASSAB once MASSAB is installed (see paths.py). Each download is
 checked against a pinned SHA-256, files that are already there are skipped, and
 a stopped download picks up where it left off. The GUI's Install AI button
 runs the same code.
@@ -17,15 +18,16 @@ import urllib.error
 import urllib.request
 import zipfile
 
-APP_DIR = os.path.dirname(os.path.abspath(__file__))
-LLAMA_DIR = os.path.join(APP_DIR, "bin", "llama")
+from paths import APP_DIR, DATA_DIR  # noqa: F401 (riddle.py imports APP_DIR from here)
+
+LLAMA_DIR = os.path.join(DATA_DIR, "bin", "llama")
 LLAMA_SERVER = os.path.join(LLAMA_DIR, "llama-server.exe")
 BUILD_MARKER = os.path.join(LLAMA_DIR, "build.txt")
 # Files that must all be there for the AI to run on the GPU. Losing any one of
 # them (an antivirus, a sync tool, a git stash) leaves a server that won't start.
 RUNTIME_FILES = ("llama-server.exe", "llama-server-impl.dll", "llama.dll", "ggml.dll", "ggml-base.dll",
                  "ggml-cuda.dll", "cudart64_13.dll", "cublas64_13.dll", "cublasLt64_13.dll")
-MODELS_DIR = os.path.join(APP_DIR, "models")
+MODELS_DIR = os.path.join(DATA_DIR, "models")
 
 BUILD = "b12119"
 RELEASE = f"https://github.com/ggml-org/llama.cpp/releases/download/{BUILD}"

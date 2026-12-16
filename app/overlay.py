@@ -103,7 +103,8 @@ def tag(p, point, text, color, scale):
 
 
 class AreaOverlay(QWidget):
-    """Draws the reading area and what's being read over the screen. Can't be clicked or captured."""
+    """The capture outline: the capture area and the text detected in it, drawn over the screen.
+    Can't be clicked or captured."""
 
     def __init__(self):
         super().__init__(None, PASSIVE_FLAGS)
@@ -278,7 +279,7 @@ class AreaPicker(QWidget):
             tag(p, rect.bottomRight() + QPointF(-110, 8), f"{w} × {h}", QColor("#3cc8ff"), 1)
 
         # Instructions on a black card near the top.
-        text = "Drag over the area MASSAB should read. Esc cancels."
+        text = "Drag to select the capture area. Press Esc to cancel."
         p.setFont(font("mono_strong", 9, caps=True))
         width = p.fontMetrics().horizontalAdvance(text.upper()) + 48
         card = QRectF((self.width() - width) / 2, 40, width, 42)
@@ -342,7 +343,7 @@ class AreaPreview(QWidget):
                 p.restore()
         if self.caption:
             p.setPen(QColor(INK if self.area else TEXT3))
-            p.setFont(font("mono", 7.5, caps=True))
+            p.setFont(font("mono", 7.5))
             p.drawText(screen.adjusted(10, 6, -10, -8), Qt.AlignmentFlag.AlignBottom | Qt.AlignmentFlag.AlignRight,
                        self.caption)
 

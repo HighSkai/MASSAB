@@ -1,15 +1,20 @@
-"""MASSAB's look: a black instrument sheet. Flat near-black planes cut by 1px
-rules, tall condensed type for names and the answer, monospace for every label
-and number, and one light slab for the last answer.
+"""MASSAB's look: a black instrument panel. Flat near-black planes cut by 1px
+rules and square corners, Segoe UI for everything you read and click, monospace only for data
+(the log, timings, numbers you type), tall condensed type only for the name
+and the answer, and one light slab for the last answer.
+
+Hierarchy comes from size, weight and space rather than boxes: settings are
+grouped lists under plain headings, not cards in a grid.
 
 Motion is springs, the way Apple describes them: a perceptual duration and a
 bounce, and a spring that's retargeted mid-flight keeps its velocity. Qt has no
-springs, so they're computed here. When Windows' animation effects are off,
+springs, so they're computed here. Bounce is kept small: motion here says what
+changed, it isn't decoration. When Windows' animation effects are off,
 everything snaps to its place instead.
 
 Qt style sheets can't animate, so the switches, the segmented controls, the
-rail's selection block, the timing bar and page transitions are painted or
-driven here. The style sheet covers the rest.
+tab underline, the timing bar and page changes are painted or driven here. The
+style sheet covers the rest.
 """
 import ctypes
 import math
@@ -20,12 +25,12 @@ import tempfile
 from PySide6.QtCore import (Property, QElapsedTimer, QObject, QPoint, QPointF, QRect, QRectF, QSize, Qt, QTimer,
                             Signal)
 from PySide6.QtGui import QColor, QFont, QFontDatabase, QFontMetrics, QIcon, QImage, QPainter, QPalette, QPen, QPixmap
-from PySide6.QtWidgets import (QBoxLayout, QButtonGroup, QCheckBox, QFrame, QGraphicsOpacityEffect, QHBoxLayout, QLabel,
-                               QPushButton, QSizePolicy, QVBoxLayout, QWidget)
+from PySide6.QtWidgets import (QAbstractButton, QButtonGroup, QCheckBox, QFrame, QGraphicsOpacityEffect, QHBoxLayout,
+                               QLabel, QPushButton, QSizePolicy, QVBoxLayout, QWidget)
 
 GROUND = "#0b0b0c"      # the window
-PANEL = "#131314"
-RAISED = "#1b1b1d"      # hover, the rail's selection, the AI's chat replies
+PANEL = "#131314"       # grouped settings, the activity log
+RAISED = "#1b1b1d"      # hover, the AI's chat replies
 RULE = "#232326"
 RULE_STRONG = "#3a3a40"
 INK = "#ededee"
@@ -39,8 +44,14 @@ SLAB_INK3 = "#7a8794"
 MINT = "#5ee0a0"
 AMBER = "#f5b041"
 RED = "#ff5c5c"
+FIELD = "#0e0e0f"       # inside text fields
+DIM = "#55555c"         # disabled text
 
-LIGHTS = {"green": MINT, "amber": AMBER, "red": RED, "blue": ICE, "gray": "#55555c"}
+LIGHTS = {"green": MINT, "amber": AMBER, "red": RED, "blue": ICE, "gray": DIM}
+RADIUS = 2              # styled controls, lists and the slab: square, with the edge just softened
+GROUP_RADIUS = 2
+TOP_BAR = 44            # the title bar, which holds the tabs, Start and the window buttons
+CLOSE_RED = "#c42b1c"   # Windows' own close-button red
 
 BASE = os.path.dirname(os.path.abspath(__file__))
 FONT_FILES = ("BigShouldersDisplay.ttf", "MartianMono.ttf")
@@ -94,116 +105,129 @@ def caps(widget):
 
 
 # --- the style sheet -------------------------------------------------------------
+# Type scale, in points: 8.5 captions and tags, 9 hints, 10 body, 11 headings,
+# 13 the chat's empty state. Display sizes are for the name and the answer only.
 
 STYLE = """
 * { %(text)s font-size: 10pt; color: %(ink)s; }
 QWidget#page, QWidget#scrollInner, QStackedWidget, QScrollArea { background: transparent; border: none; }
 QLabel { background: transparent; }
-QLabel#brand { %(display)s font-size: 23pt; }
-QLabel#pageTitle { %(title)s font-size: 28pt; }
-QLabel#panelTitle { %(mono_strong)s font-size: 8.5pt; color: %(text2)s; }
-QLabel#emptyTitle { %(title)s font-size: 22pt; }
+QLabel#brand { %(display)s font-size: 17pt; }
+QLabel#sectionTitle { %(strong)s font-size: 11pt; }
+QLabel#emptyTitle { %(strong)s font-size: 13pt; }
 QLabel#secondary { color: %(text2)s; }
 QLabel#hint { color: %(text3)s; font-size: 9pt; }
-QLabel#mono { %(mono)s font-size: 8pt; color: %(text2)s; }
-QLabel#statusText { %(mono_strong)s font-size: 8.5pt; color: %(text2)s; }
+QLabel#data { %(mono)s font-size: 8pt; color: %(text2)s; }
+QLabel#statusText { %(strong)s font-size: 9.5pt; color: %(text2)s; }
 QLabel#statusText[live="true"] { color: %(ink)s; }
-QFrame#sep, QFrame#rule { background: %(rule)s; max-height: 1px; min-height: 1px; border: none; }
+QLabel#barText { font-size: 9pt; color: %(text2)s; }
+QFrame#sep { background: %(rule)s; max-height: 1px; min-height: 1px; border: none; }
+QFrame#vsep { background: %(rule)s; max-width: 1px; min-width: 1px; border: none; }
+QFrame#topBar { background: %(ground)s; border: none; border-bottom: 1px solid %(rule)s; }
+QFrame#statusBar { background: %(ground)s; border: none; border-top: 1px solid %(rule)s; }
 
-QFrame#panel { background: %(panel)s; border: 1px solid %(rule)s; border-radius: 2px; }
-QFrame#slab { background: %(slab)s; border: none; border-radius: 2px; }
+QFrame#group { background: %(panel)s; border: 1px solid %(rule)s; border-radius: %(group_radius)spx; }
+QFrame#slab { background: %(slab)s; border: none; border-radius: %(group_radius)spx; }
 QFrame#slab QLabel { color: %(slab_ink)s; }
 QFrame#slab QLabel#secondary { color: %(slab_ink2)s; }
-QLabel#answer { %(display)s font-size: 44pt; }
+QLabel#answer { %(display)s font-size: 40pt; }
 QLabel#answer[empty="true"] { color: %(slab_ink3)s; }
-QLabel#total { %(title)s font-size: 24pt; }
-QLabel#chip { %(mono_strong)s font-size: 8pt; color: %(ink)s; padding: 0 8px; min-height: 20px; max-height: 20px;
-    border: 1px solid %(rule_strong)s; border-radius: 2px; }
+QLabel#total { %(title)s font-size: 22pt; }
+QLabel#chip { %(strong)s font-size: 8.5pt; color: %(ink)s; padding: 0 7px; min-height: 20px; max-height: 20px;
+    border: 1px solid %(rule_strong)s; border-radius: %(radius)spx; }
 QFrame#slab QLabel#chip { color: %(slab_ink)s; border-color: %(slab_ink)s; }
 QFrame#slab QLabel#chip[tone="good"] { color: %(slab)s; background: %(slab_ink)s; }
-QLabel#warning { %(mono_strong)s font-size: 8pt; color: #1a1205; padding: 0 8px; min-height: 20px; max-height: 20px;
-    border-radius: 2px; background: %(amber)s; }
+QLabel#warning { %(strong)s font-size: 8.5pt; color: #1a1205; padding: 0 7px; min-height: 20px; max-height: 20px;
+    border-radius: %(radius)spx; background: %(amber)s; }
 QFrame#slab QLabel#warning { color: #1a1205; }
 
-QPushButton { %(mono_strong)s font-size: 8.5pt; color: %(ink)s; padding: 8px 14px; border: 1px solid %(rule_strong)s;
-    border-radius: 2px; background: transparent; }
-QPushButton:hover { border-color: #55555c; background: %(raised)s; }
+QPushButton { %(strong)s font-size: 9.5pt; color: %(ink)s; padding: 6px 14px; border: 1px solid %(rule_strong)s;
+    border-radius: %(radius)spx; background: transparent; }
+QPushButton:hover { border-color: %(dim)s; background: %(raised)s; }
 QPushButton:pressed { background: #0f0f10; }
 QPushButton:focus { border-color: %(ice)s; }
-QPushButton:disabled { color: #55555c; border-color: %(rule)s; background: transparent; }
+QPushButton:disabled { color: %(dim)s; border-color: %(rule)s; background: transparent; }
 QPushButton#primary, QPushButton#go { color: %(ground)s; border: 1px solid %(ink)s; background: %(ink)s; }
 QPushButton#primary:hover, QPushButton#go:hover { border-color: white; background: white; }
 QPushButton#primary:pressed, QPushButton#go:pressed { border-color: #c9c9cd; background: #c9c9cd; }
 QPushButton#primary:focus, QPushButton#go:focus { border-color: %(ice)s; }
 QPushButton#primary:disabled, QPushButton#go:disabled { color: #6b6b72; border-color: %(rule)s; background: %(rule)s; }
-QPushButton#go { padding: 0 22px; min-width: 72px; }
+QPushButton#go { padding: 0 18px; min-width: 64px; }
 QPushButton#go[running="true"] { color: %(red)s; border: 1px solid %(red)s; background: transparent; }
 QPushButton#go[running="true"]:hover { background: rgba(255, 92, 92, 28); }
-QPushButton#small { font-size: 8pt; padding: 5px 10px; }
+QPushButton#small { font-size: 9pt; padding: 4px 10px; }
+QPushButton#bar { font-size: 9pt; padding: 2px 9px; }
+QPushButton#link { %(text)s font-size: 9pt; color: %(text2)s; padding: 2px 6px; border: 1px solid transparent; }
+QPushButton#link:hover { color: %(ink)s; background: %(raised)s; border-color: transparent; }
+QPushButton#link:focus { border-color: %(ice)s; }
+QPushButton#link[tone="news"] { %(strong)s color: %(ink)s; }
 QFrame#slab QPushButton { color: %(slab_ink)s; border: 1px solid %(slab_ink)s; background: transparent; }
 QFrame#slab QPushButton:hover { color: %(slab)s; background: %(slab_ink)s; }
 QFrame#slab QPushButton:disabled { color: #9aa7b2; border-color: #b9c5cf; background: transparent; }
-QPushButton#suggestion { %(text)s font-size: 9.5pt; color: %(text2)s; padding: 9px 14px; text-align: left; }
-QPushButton#suggestion:hover { color: %(ink)s; }
+QPushButton#suggestion { %(text)s font-size: 10pt; color: %(text2)s; padding: 7px 10px; text-align: left;
+    border: 1px solid %(rule)s; background: %(panel)s; }
+QPushButton#suggestion:hover { color: %(ink)s; background: %(raised)s; border-color: %(rule_strong)s; }
+QPushButton#suggestion:focus { border-color: %(ice)s; }
 
-QLineEdit, QSpinBox, QDoubleSpinBox, QComboBox { %(mono)s font-size: 8.5pt; }
+QLineEdit, QComboBox { %(text)s font-size: 9.5pt; }
+QSpinBox, QDoubleSpinBox, QLineEdit#data { %(mono)s font-size: 8.5pt; }
 QLineEdit, QSpinBox, QDoubleSpinBox, QComboBox, QPlainTextEdit#chatInput {
-    color: %(ink)s; border: 1px solid %(rule_strong)s; border-radius: 2px; padding: 7px 10px; background: #0e0e0f;
-    selection-background-color: %(ink)s; selection-color: %(ground)s; }
+    color: %(ink)s; border: 1px solid %(rule_strong)s; border-radius: %(radius)spx; padding: 5px 9px;
+    background: %(field)s; selection-background-color: %(ink)s; selection-color: %(ground)s; }
 QLineEdit:hover, QSpinBox:hover, QDoubleSpinBox:hover, QComboBox:hover, QPlainTextEdit#chatInput:hover {
-    border-color: #55555c; }
+    border-color: %(dim)s; }
 QLineEdit:focus, QSpinBox:focus, QDoubleSpinBox:focus, QComboBox:focus, QPlainTextEdit#chatInput:focus {
     border-color: %(ice)s; }
 QLineEdit[invalid="true"] { border-color: %(red)s; background: rgba(255, 92, 92, 20); }
 QLineEdit:disabled, QSpinBox:disabled, QDoubleSpinBox:disabled, QComboBox:disabled {
-    color: #55555c; border-color: %(rule)s; background: transparent; }
-QComboBox { padding-right: 30px; min-width: 120px; }
-QComboBox::drop-down { subcontrol-origin: padding; subcontrol-position: center right; width: 28px; border: none; }
+    color: %(dim)s; border-color: %(rule)s; background: transparent; }
+QComboBox { padding-right: 28px; min-width: 120px; }
+QComboBox::drop-down { subcontrol-origin: padding; subcontrol-position: center right; width: 26px; border: none; }
 QComboBox::down-arrow { image: url(%(down)s); width: 10px; height: 6px; }
 QComboBox::down-arrow:disabled, QAbstractSpinBox::down-arrow:disabled { image: url(%(down_dim)s); }
-QComboBox QAbstractItemView { %(mono)s font-size: 8.5pt; color: %(ink)s; background: #151516;
+QComboBox QAbstractItemView { %(text)s font-size: 9.5pt; color: %(ink)s; background: #151516;
     border: 1px solid %(rule_strong)s; outline: none; padding: 2px; selection-background-color: %(ink)s;
     selection-color: %(ground)s; }
-QSpinBox, QDoubleSpinBox { padding-right: 28px; min-width: 84px; }
-QAbstractSpinBox::up-button, QAbstractSpinBox::down-button { subcontrol-origin: border; width: 24px; border: none;
+QSpinBox, QDoubleSpinBox { padding-right: 26px; min-width: 84px; }
+QAbstractSpinBox::up-button, QAbstractSpinBox::down-button { subcontrol-origin: border; width: 22px; border: none;
     background: transparent; }
-QAbstractSpinBox::up-button { subcontrol-position: top right; }
-QAbstractSpinBox::down-button { subcontrol-position: bottom right; }
+QAbstractSpinBox::up-button { subcontrol-position: top right; border-top-right-radius: %(radius)spx; }
+QAbstractSpinBox::down-button { subcontrol-position: bottom right; border-bottom-right-radius: %(radius)spx; }
 QAbstractSpinBox::up-button:hover, QAbstractSpinBox::down-button:hover { background: %(raised)s; }
 QAbstractSpinBox::up-arrow { image: url(%(up)s); width: 8px; height: 5px; }
 QAbstractSpinBox::down-arrow { image: url(%(down)s); width: 8px; height: 5px; }
 QAbstractSpinBox::up-arrow:disabled { image: url(%(up_dim)s); }
-QPlainTextEdit#chatInput { %(text)s font-size: 10pt; padding: 10px 12px; }
-QPlainTextEdit#log { %(mono)s font-size: 8.5pt; color: #c9c9ce; border: none; padding: 0; background: transparent;
+QPlainTextEdit#chatInput { %(text)s font-size: 10pt; padding: 9px 11px; }
+QPlainTextEdit#log { %(mono)s font-size: 8pt; color: #c9c9ce; border: none; padding: 0; background: transparent;
     selection-background-color: %(ink)s; selection-color: %(ground)s; }
 
 QSlider { min-height: 20px; }
 QSlider::groove:horizontal { height: 2px; background: %(rule_strong)s; }
 QSlider::sub-page:horizontal { height: 2px; background: %(ink)s; }
-QSlider::handle:horizontal { width: 12px; height: 12px; margin: -5px 0; border-radius: 1px; background: %(ink)s; }
+QSlider::handle:horizontal { width: 12px; height: 12px; margin: -5px 0; border-radius: 2px; background: %(ink)s; }
 QSlider::handle:horizontal:hover { background: white; }
-QSlider::sub-page:horizontal:disabled, QSlider::handle:horizontal:disabled { background: #55555c; }
+QSlider::sub-page:horizontal:disabled, QSlider::handle:horizontal:disabled { background: %(dim)s; }
 
 QScrollBar:vertical { background: transparent; width: 8px; margin: 2px; }
-QScrollBar::handle:vertical { background: #2c2c30; border-radius: 1px; min-height: 30px; }
+QScrollBar::handle:vertical { background: #2c2c30; border-radius: 2px; min-height: 30px; }
 QScrollBar::handle:vertical:hover { background: #45454b; }
 QScrollBar[idle="true"]::handle:vertical { background: transparent; }
 QScrollBar::add-line:vertical, QScrollBar::sub-line:vertical { height: 0; }
 QScrollBar::add-page:vertical, QScrollBar::sub-page:vertical { background: transparent; }
 QScrollBar:horizontal { height: 0; }
 
-QProgressBar { border: none; border-radius: 0; max-height: 3px; min-height: 3px; background: %(rule)s; }
+QProgressBar { border: none; border-radius: 0; max-height: 3px; min-height: 3px; background: %(rule_strong)s; }
 QProgressBar::chunk { background: %(ink)s; }
 QProgressBar[low="true"]::chunk { background: %(red)s; }
 
-QFrame#bubbleUser { border: none; border-radius: 2px; background: %(ink)s; }
+QFrame#bubbleUser { border: none; border-radius: %(group_radius)spx; background: %(ink)s; }
 QFrame#bubbleUser QLabel { color: %(ground)s; }
-QFrame#bubbleAi { border: 1px solid %(rule)s; border-radius: 2px; background: %(raised)s; }
-QFrame#bubbleError { border: 1px solid %(red)s; border-radius: 2px; background: rgba(255, 92, 92, 20); }
+QFrame#bubbleAi { border: 1px solid %(rule)s; border-radius: %(group_radius)spx; background: %(raised)s; }
+QFrame#bubbleError { border: 1px solid %(red)s; border-radius: %(group_radius)spx; background: rgba(255, 92, 92, 20); }
 QFrame#bubbleError QLabel { color: #ffb4ac; }
 
-QMenu { background: #151516; border: 1px solid %(rule_strong)s; padding: 3px; }
-QMenu::item { padding: 6px 18px; }
+QMenu { background: #151516; border: 1px solid %(rule_strong)s; border-radius: %(radius)spx; padding: 3px; }
+QMenu::item { padding: 6px 18px; border-radius: 2px; }
 QMenu::item:selected { color: %(ground)s; background: %(ink)s; }
 QMenu::item:disabled { color: %(text3)s; }
 QMenu::separator { height: 1px; background: %(rule)s; margin: 3px 6px; }
@@ -244,6 +268,7 @@ def style_sheet():
     return STYLE % {"ground": GROUND, "panel": PANEL, "raised": RAISED, "rule": RULE, "rule_strong": RULE_STRONG,
                     "ink": INK, "text2": TEXT2, "text3": TEXT3, "ice": ICE, "slab": SLAB, "slab_ink": SLAB_INK,
                     "slab_ink2": SLAB_INK2, "slab_ink3": SLAB_INK3, "mint": MINT, "amber": AMBER, "red": RED,
+                    "field": FIELD, "dim": DIM, "radius": RADIUS, "group_radius": GROUP_RADIUS,
                     **{role: css_font(role) for role in fonts()}, **paths}
 
 
@@ -253,7 +278,7 @@ def apply(app):
     app.styleHints().setColorScheme(Qt.ColorScheme.Dark)
     palette = QPalette()
     for role, color in ((QPalette.ColorRole.Window, GROUND), (QPalette.ColorRole.WindowText, INK),
-                        (QPalette.ColorRole.Base, "#0e0e0f"), (QPalette.ColorRole.AlternateBase, PANEL),
+                        (QPalette.ColorRole.Base, FIELD), (QPalette.ColorRole.AlternateBase, PANEL),
                         (QPalette.ColorRole.Text, INK), (QPalette.ColorRole.Button, PANEL),
                         (QPalette.ColorRole.ButtonText, INK), (QPalette.ColorRole.Highlight, INK),
                         (QPalette.ColorRole.HighlightedText, GROUND), (QPalette.ColorRole.ToolTipBase, "#151516"),
@@ -261,7 +286,7 @@ def apply(app):
                         (QPalette.ColorRole.Link, ICE), (QPalette.ColorRole.BrightText, "#ffffff")):
         palette.setColor(role, QColor(color))
     for role in (QPalette.ColorRole.Text, QPalette.ColorRole.WindowText, QPalette.ColorRole.ButtonText):
-        palette.setColor(QPalette.ColorGroup.Disabled, role, QColor("#55555c"))
+        palette.setColor(QPalette.ColorGroup.Disabled, role, QColor(DIM))
     app.setPalette(palette)
     app.setFont(font("text", 10))
     app.setStyleSheet(style_sheet())
@@ -315,7 +340,7 @@ def window_icon():
 def use_own_taskbar_icon(app_id="MASSAB.App"):
     """Run under MASSAB's own taskbar identity. Without one, Windows groups the
     window with pythonw.exe and shows Python's icon instead of the M. Call it
-    before any window is made."""
+    before any window is made. The installer's shortcut carries the same id."""
     if sys.platform == "win32":
         try:
             ctypes.windll.shell32.SetCurrentProcessExplicitAppUserModelID(app_id)
@@ -325,7 +350,7 @@ def use_own_taskbar_icon(app_id="MASSAB.App"):
 
 # --- springs -------------------------------------------------------------------------
 
-MOTION = {"mode": "on"}     # "on", "off", or "windows" to follow Windows' Animation effects
+MOTION = {"mode": "windows"}    # follow Windows' Animation effects; "on" and "off" are for tests
 
 
 def set_motion(mode):
@@ -424,14 +449,13 @@ class Spring(QObject):
         self.apply(values)
 
 
-# Duration and bounce. Apple calls about 0.15 a small bounce and 0.3 a noticeable one, and
-# past about 0.4 too much. These sit near the top of that range, and the rail and pages
-# launch with velocity like a flick, so the hop overshoots enough to see (about 5px).
-SMOOTH = (0.35, 0.0)
-RAIL = (0.42, 0.35)
-HOP = (0.5, 0.35)
-HOP_DISTANCE, HOP_KICK = 36.0, 450.0     # px, px/s
-RAIL_KICK = (12.0, 600.0)                # px/s per px of travel, and the most it gets
+# Duration and bounce. Apple calls about 0.15 a small bounce. Controls you flip
+# get a touch of it, so they feel physical; things that move on their own (the
+# tab underline, page changes) get none.
+SWITCH = (0.3, 0.12)
+SLIDE = (0.32, 0.0)
+PAGE_IN, PAGE_OUT = (0.26, 0.0), (0.14, 0.0)
+PAGE_RISE = 8.0     # px a page rises as it comes in
 
 
 # --- panels and pages --------------------------------------------------------------
@@ -445,11 +469,9 @@ class Backdrop(QWidget):
 
 
 class Sheet(QFrame):
-    """A flat panel with a 1px rule, or the light slab the last answer sits on."""
+    """A grouped list on a panel with a 1px rule, or the light slab the last answer sits on."""
 
-    PAD = 0
-
-    def __init__(self, parent=None, padding=18, kind="panel"):
+    def __init__(self, parent=None, padding=18, kind="group"):
         super().__init__(parent, objectName=kind)
         self.padding = padding
 
@@ -462,46 +484,11 @@ class Sheet(QFrame):
         box.setSpacing(spacing)
         return box
 
-    def hbox(self, spacing=10):
-        box = QHBoxLayout(self)
-        box.setContentsMargins(*self.margins())
-        box.setSpacing(spacing)
-        return box
-
-
-class Rail(QFrame):
-    """The left column: the window's own black, with a rule down its right edge."""
-
-    def paintEvent(self, event):
-        p = QPainter(self)
-        p.fillRect(self.rect(), QColor(GROUND))
-        p.fillRect(QRect(self.width() - 1, 0, 1, self.height()), QColor(RULE))
-
-
-class Columns(QWidget):
-    """Panels side by side, stacked when the window is too narrow for them."""
-
-    def __init__(self, breakpoint=720, spacing=12, parent=None):
-        super().__init__(parent)
-        self.breakpoint = breakpoint
-        self.box = QBoxLayout(QBoxLayout.Direction.LeftToRight, self)
-        self.box.setContentsMargins(0, 0, 0, 0)
-        self.box.setSpacing(spacing)
-
-    def add(self, widget):
-        self.box.addWidget(widget, 1, Qt.AlignmentFlag.AlignTop)
-
-    def resizeEvent(self, event):
-        wide = self.width() >= self.breakpoint
-        direction = QBoxLayout.Direction.LeftToRight if wide else QBoxLayout.Direction.TopToBottom
-        if self.box.direction() != direction:
-            self.box.setDirection(direction)
-        super().resizeEvent(event)
-
 
 def hop(parent, snapshot, rect, page, end, direction):
-    """Switch pages the way iOS does: the old page fades away quickly while the new one
-    hops in from the side it lives on. direction is +1 for a later tab, -1 for an earlier one."""
+    """Change pages: the old one fades out fast while the new one fades in and
+    rises a few pixels from the side its tab is on. direction is +1 for a later
+    tab, -1 for an earlier one."""
     if not motion_enabled():
         return
     ghost = QLabel(parent)
@@ -512,36 +499,28 @@ def hop(parent, snapshot, rect, page, end, direction):
     ghost.setGraphicsEffect(fade)
     ghost.show()
     ghost.raise_()
-
-    def leave(values):
-        fade.setOpacity(max(0.0, min(1.0, values[0])))
-        ghost.move(rect.topLeft() + QPoint(0, round(values[1])))
-    out = Spring(leave, 0.22, 0.0, epsilon=0.01, parent=ghost)
-    out.jump([1.0, 0.0])
+    out = Spring(lambda values: fade.setOpacity(max(0.0, min(1.0, values[0]))), *PAGE_OUT, epsilon=0.02,
+                 parent=ghost)
+    out.jump([1.0])
     out.finished.connect(ghost.deleteLater)
-    out.to([0.0, -10.0 * direction])
+    out.to([0.0])
 
     old = getattr(page, "_hop", None)
     if old is not None:
-        for spring in old:
-            spring.timer.stop()
+        old.timer.stop()
     effect = QGraphicsOpacityEffect(page)
+    effect.setOpacity(0.0)
     page.setGraphicsEffect(effect)
 
     def settle(values):
         page.move(end + QPoint(0, round(values[0])))
-
-    def show(values):
         if page.graphicsEffect() is effect:
-            effect.setOpacity(max(0.0, min(1.0, values[0])))
-    rise = Spring(settle, *HOP, epsilon=0.3, parent=page)
-    rise.jump([HOP_DISTANCE * direction])
-    rise.to([0.0], kick=[-HOP_KICK * direction])
-    appear = Spring(show, 0.3, 0.0, epsilon=0.01, parent=page)
-    appear.jump([0.0])
-    appear.to([1.0])
-    appear.finished.connect(lambda: page.graphicsEffect() is effect and page.setGraphicsEffect(None))
-    page._hop = (rise, appear)
+            effect.setOpacity(max(0.0, min(1.0, values[1])))
+    come = Spring(settle, *PAGE_IN, epsilon=0.2, parent=page)
+    come.jump([PAGE_RISE * direction, 0.0])
+    come.to([0.0, 1.0])
+    come.finished.connect(lambda: page.graphicsEffect() is effect and page.setGraphicsEffect(None))
+    page._hop = come
 
 
 # --- controls ------------------------------------------------------------------------
@@ -553,7 +532,7 @@ def focus_ring(p, rect):
 
 
 class Toggle(QCheckBox):
-    """A square on/off switch. Behaves exactly like a QCheckBox."""
+    """An on/off switch. Behaves exactly like a QCheckBox."""
 
     def __init__(self, checked=False, parent=None):
         super().__init__(parent)
@@ -561,7 +540,7 @@ class Toggle(QCheckBox):
         self.setCursor(Qt.CursorShape.PointingHandCursor)
         self.setFocusPolicy(Qt.FocusPolicy.TabFocus)
         self._knob = 1.0 if checked else 0.0
-        self.spring = Spring(lambda values: self._move(values[0]), 0.34, 0.32, epsilon=0.003, parent=self)
+        self.spring = Spring(lambda values: self._move(values[0]), *SWITCH, epsilon=0.003, parent=self)
         self.spring.jump([self._knob])
         self.toggled.connect(self._animate)
 
@@ -581,7 +560,7 @@ class Toggle(QCheckBox):
             self.spring.jump([1.0 if checked else 0.0])
 
     def sizeHint(self):
-        return QSize(44, 26)
+        return QSize(42, 24)
 
     def minimumSizeHint(self):
         return self.sizeHint()
@@ -593,19 +572,19 @@ class Toggle(QCheckBox):
         p = QPainter(self)
         if not self.isEnabled():
             p.setOpacity(0.4)
-        track = QRectF(2.5, (self.height() - 20) / 2 + 0.5, 38, 19)
+        track = QRectF(2.5, (self.height() - 18) / 2 + 0.5, 36, 17)
         t = self._knob
         on = max(0.0, min(1.0, t))
         p.setPen(QPen(QColor(RULE_STRONG if on < 0.5 else INK), 1))
+        p.setBrush(QColor(FIELD))
+        p.drawRect(track)
         fill = QColor(INK)
         fill.setAlphaF(on)
-        p.setBrush(QColor(PANEL))
-        p.drawRect(track)
         p.setPen(Qt.PenStyle.NoPen)
         p.setBrush(fill)
         p.drawRect(track.adjusted(0.5, 0.5, 0, 0))
         travel = track.width() - 17
-        knob = QRectF(track.left() + 3 + t * travel, track.top() + 3, 13, 13)
+        knob = QRectF(track.left() + 3 + t * travel, track.top() + 3, 11, 11)
         p.setBrush(QColor(GROUND) if on >= 0.5 else QColor(TEXT2))
         p.drawRect(knob)
         if self.hasFocus():
@@ -613,11 +592,11 @@ class Toggle(QCheckBox):
 
 
 class Segmented(QWidget):
-    """A row of choices in square cells, with a white block that springs to the chosen one.
+    """A row of choices in square cells, with a light block that slides to the chosen one.
     Speaks enough of QComboBox's API to be bound like one."""
 
     currentIndexChanged = Signal(int)
-    HEIGHT = 30
+    HEIGHT = 28
 
     def __init__(self, items=(), parent=None):
         super().__init__(parent)
@@ -625,8 +604,8 @@ class Segmented(QWidget):
         self.index = -1
         self.hover = -1
         self._x = 0.0
-        self.spring = Spring(lambda values: self._slide(values[0]), 0.36, 0.3, epsilon=0.003, parent=self)
-        self.face = font("mono_strong", 8, caps=True)
+        self.spring = Spring(lambda values: self._slide(values[0]), *SWITCH, epsilon=0.003, parent=self)
+        self.face = font("strong", 9)
         self.setFocusPolicy(Qt.FocusPolicy.TabFocus)
         self.setCursor(Qt.CursorShape.PointingHandCursor)
         self.setMouseTracking(True)
@@ -671,18 +650,18 @@ class Segmented(QWidget):
         self.currentIndexChanged.emit(index)
 
     def segment(self):
-        return (self.width() - 2) / max(1, len(self.items))
+        return (self.width() - 4) / max(1, len(self.items))
 
     def sizeHint(self):
         metrics = QFontMetrics(self.face)
-        widest = max((metrics.horizontalAdvance(text.upper()) for text, _ in self.items), default=40)
-        return QSize(len(self.items) * (widest + 26) + 2, self.HEIGHT)
+        widest = max((metrics.horizontalAdvance(text) for text, _ in self.items), default=40)
+        return QSize(len(self.items) * (widest + 24) + 4, self.HEIGHT)
 
     def minimumSizeHint(self):
         return self.sizeHint()
 
     def at(self, x):
-        i = int((x - 1) // self.segment())
+        i = int((x - 2) // self.segment())
         return i if 0 <= i < len(self.items) else -1
 
     def mousePressEvent(self, event):
@@ -712,24 +691,18 @@ class Segmented(QWidget):
             p.setOpacity(0.4)
         track = QRectF(0.5, 0.5, self.width() - 1, self.height() - 1)
         p.setPen(QPen(QColor(RULE_STRONG), 1))
-        p.setBrush(QColor("#0e0e0f"))
+        p.setBrush(QColor(FIELD))
         p.drawRect(track)
         p.setFont(self.face)
         seg = self.segment()
-        p.setPen(QPen(QColor(RULE), 1))
-        for i in range(1, len(self.items)):
-            x = round(1 + i * seg) + 0.5
-            p.drawLine(QPointF(x, 4), QPointF(x, self.height() - 4))
-        block = QRectF(1 + self._x * seg, 1, seg, self.height() - 2)
-        p.setPen(Qt.PenStyle.NoPen)
-        p.setBrush(QColor(INK))
-        p.drawRect(block)
+        block = QRectF(2 + self._x * seg, 2, seg, self.height() - 4)
+        p.fillRect(block, QColor(INK))
         for i, (text, _) in enumerate(self.items):
-            box = QRectF(1 + i * seg, 0, seg, self.height())
+            box = QRectF(2 + i * seg, 0, seg, self.height())
             p.setClipRect(box)
             p.setPen(QColor(INK if i == self.hover else TEXT2))
             p.drawText(box, Qt.AlignmentFlag.AlignCenter, text)
-            # Where the white block covers this cell, its text is black.
+            # Where the light block covers this cell, its text is dark.
             p.setClipRect(box.intersected(block))
             p.setPen(QColor(GROUND))
             p.drawText(box, Qt.AlignmentFlag.AlignCenter, text)
@@ -738,65 +711,8 @@ class Segmented(QWidget):
             focus_ring(p, track.adjusted(-1.5, -1.5, 1.5, 1.5))
 
 
-class Swatches(QWidget):
-    """A few colors that show up over any game. Click one to pick it."""
-
-    picked = Signal(str)
-    COLORS = ("#3cc8ff", "#3ee39a", "#ffd23f", "#ff5fd2", "#ffffff")
-    SIZE, GAP = 18, 8
-
-    def __init__(self, color="", parent=None):
-        super().__init__(parent)
-        self.color = color.lower()
-        self.setFocusPolicy(Qt.FocusPolicy.TabFocus)
-        self.setCursor(Qt.CursorShape.PointingHandCursor)
-        self.setSizePolicy(QSizePolicy.Policy.Fixed, QSizePolicy.Policy.Fixed)
-        self.setToolTip("Color of the box and its labels")
-
-    def set_color(self, color):
-        self.color = color.lower()
-        self.update()
-
-    def sizeHint(self):
-        n = len(self.COLORS)
-        return QSize(n * self.SIZE + (n - 1) * self.GAP + 8, self.SIZE + 10)
-
-    def index(self):
-        return self.COLORS.index(self.color) if self.color in self.COLORS else -1
-
-    def choose(self, i):
-        if 0 <= i < len(self.COLORS) and self.COLORS[i] != self.color:
-            self.set_color(self.COLORS[i])
-            self.picked.emit(self.color)
-
-    def mousePressEvent(self, event):
-        self.choose(int((event.position().x() - 4 + self.GAP / 2) // (self.SIZE + self.GAP)))
-
-    def keyPressEvent(self, event):
-        step = {Qt.Key.Key_Left: -1, Qt.Key.Key_Right: 1}.get(event.key())
-        if step:
-            self.choose(max(0, self.index()) + step)
-        else:
-            super().keyPressEvent(event)
-
-    def paintEvent(self, event):
-        p = QPainter(self)
-        if not self.isEnabled():
-            p.setOpacity(0.4)
-        top = (self.height() - self.SIZE) / 2
-        for i, color in enumerate(self.COLORS):
-            cell = QRectF(4 + i * (self.SIZE + self.GAP), top, self.SIZE, self.SIZE)
-            p.setPen(Qt.PenStyle.NoPen)
-            p.setBrush(QColor(color))
-            p.drawRect(cell.adjusted(2, 2, -2, -2) if color != self.color else cell)
-            if color == self.color:
-                p.setBrush(Qt.BrushStyle.NoBrush)
-                p.setPen(QPen(QColor(ICE if self.hasFocus() else INK), 1))
-                p.drawRect(cell.adjusted(-3.5, -3.5, 3.5, 3.5))
-
-
 class Light(QWidget):
-    """A square status light, with an optional label beside it."""
+    """A small square status light, with an optional label beside it."""
 
     def __init__(self, text="", color="gray", parent=None):
         super().__init__(parent)
@@ -820,75 +736,73 @@ class Light(QWidget):
             p.drawText(QRectF(16, 0, self.width() - 16, self.height()), Qt.AlignmentFlag.AlignVCenter, self.text)
 
 
-class NavButton(QPushButton):
-    """A tab in the rail: its name. Its Ctrl shortcut is in the tooltip."""
+class TabButton(QPushButton):
+    """A tab's name. Its Ctrl shortcut is in the tooltip. The focus ring only
+    shows when Tab put it there, not when the window opened or a click did."""
+
+    HEIGHT = TOP_BAR - 1    # the title bar, less its bottom rule
 
     def __init__(self, name, number, parent=None):
         super().__init__(name, parent)
-        self.number = str(number)
         self.setCheckable(True)
         self.setCursor(Qt.CursorShape.PointingHandCursor)
         self.setFocusPolicy(Qt.FocusPolicy.TabFocus)
-        self.setFixedHeight(38)
         self.setToolTip(f"Ctrl+{number}")
         self.setStyleSheet("QPushButton { border: none; background: transparent; padding: 0; }")
+        self.face = font("strong", 10)
+        self.keyboard_focus = False
+
+    def sizeHint(self):
+        return QSize(QFontMetrics(self.face).horizontalAdvance(self.text()) + 2 * TabBar.PAD, self.HEIGHT)
+
+    def focusInEvent(self, event):
+        self.keyboard_focus = event.reason() in (Qt.FocusReason.TabFocusReason, Qt.FocusReason.BacktabFocusReason)
+        super().focusInEvent(event)
 
     def paintEvent(self, event):
         p = QPainter(self)
+        p.setRenderHint(QPainter.RenderHint.Antialiasing)
         lit = self.isChecked() or self.underMouse()
-        p.setFont(font("mono_strong", 9, caps=True))
+        p.setFont(self.face)
         p.setPen(QColor(INK if lit else TEXT2))
-        box = QRectF(self.rect()).adjusted(14, 0, -14, 0)
-        p.drawText(box, Qt.AlignmentFlag.AlignVCenter | Qt.AlignmentFlag.AlignLeft, self.text())
-        if self.hasFocus():
-            focus_ring(p, QRectF(self.rect()).adjusted(0.5, 0.5, -0.5, -0.5))
+        p.drawText(self.rect(), Qt.AlignmentFlag.AlignCenter, self.text())
+        if self.hasFocus() and self.keyboard_focus:
+            focus_ring(p, QRectF(self.rect()).adjusted(3.5, 9.5, -3.5, -9.5))
 
 
-class RailBlock(QWidget):
-    """The raised block behind the chosen tab, with a short ink bar on its left edge."""
+class TabBar(QWidget):
+    """The pages' tabs in a row. A short ink line under the chosen one slides to the next."""
 
-    def paintEvent(self, event):
-        p = QPainter(self)
-        p.fillRect(self.rect(), QColor(RAISED))
-        p.fillRect(QRect(0, 0, 1, self.height()), QColor(INK))
-
-
-class NavRail(QWidget):
-    """The tabs. A block springs to whichever one is chosen."""
+    PAD = 11        # px either side of a tab's name; the line spans the name
 
     def __init__(self, names, parent=None):
         super().__init__(parent)
-        box = QVBoxLayout(self)
+        box = QHBoxLayout(self)
         box.setContentsMargins(0, 0, 0, 0)
-        box.setSpacing(2)
-        self.block = RailBlock(self)
+        box.setSpacing(0)
+        self.line = (0.0, 0.0)
         self.group = QButtonGroup(self)
         for i, name in enumerate(names):
-            button = NavButton(name, i + 1)
+            button = TabButton(name, i + 1)
             self.group.addButton(button, i)
             box.addWidget(button)
         self.group.button(0).setChecked(True)
-        self.block.lower()
-        self.spring = Spring(self._place, *RAIL, epsilon=0.3, parent=self)
+        self.spring = Spring(self._place, *SLIDE, epsilon=0.3, parent=self)
         self.group.buttonToggled.connect(lambda button, on: on and self.slide(button))
 
     def _place(self, values):
-        self.block.setGeometry(0, round(values[0]), self.width(), round(values[1]))
+        self.line = (values[0], values[1])
+        self.update()
 
     def target(self, button=None):
-        button = button or self.group.checkedButton()
-        g = button.geometry()
-        return [float(g.y()), float(g.height())]
+        g = (button or self.group.checkedButton()).geometry()
+        return [float(g.x() + self.PAD), float(g.width() - 2 * self.PAD)]
 
     def slide(self, button):
-        target = self.target(button)
         if self.isVisible() and self.spring.values is not None:
-            # Launch toward the new tab, faster the farther it is, so the block lands with a hop.
-            travel = target[0] - self.spring.values[0]
-            per_px, most = RAIL_KICK
-            self.spring.to(target, kick=[math.copysign(min(abs(travel) * per_px, most), travel), 0.0])
+            self.spring.to(self.target(button))
         else:
-            self.spring.jump(target)
+            self.spring.jump(self.target(button))
 
     def resizeEvent(self, event):
         super().resizeEvent(event)
@@ -899,22 +813,75 @@ class NavRail(QWidget):
         super().showEvent(event)
         self.spring.jump(self.target())
 
+    def paintEvent(self, event):
+        x, width = self.line
+        if width > 0:
+            QPainter(self).fillRect(QRectF(x, self.height() - 2, width, 2), QColor(INK))
+
+
+class CaptionButton(QAbstractButton):
+    """Minimize, maximize or close, drawn the way Windows draws its own: 46px
+    wide, the full height of the bar, a thin glyph, and red behind close."""
+
+    WIDTH = 46
+    TIPS = {"min": "Minimize", "max": "Maximize", "restore": "Restore down", "close": "Close"}
+
+    def __init__(self, kind, parent=None):
+        super().__init__(parent)
+        self.kind = kind
+        self.setFocusPolicy(Qt.FocusPolicy.NoFocus)
+        self.setFixedSize(self.WIDTH, TOP_BAR - 1)
+        self.setToolTip(self.TIPS[kind])
+
+    def set_kind(self, kind):
+        self.kind = kind
+        self.setToolTip(self.TIPS[kind])
+        self.update()
+
+    def enterEvent(self, event):
+        self.update()
+
+    def leaveEvent(self, event):
+        self.update()
+
+    def paintEvent(self, event):
+        p = QPainter(self)
+        hot, down = self.underMouse(), self.isDown()
+        if self.kind == "close" and (hot or down):
+            p.fillRect(self.rect(), QColor("#b42a1c" if down else CLOSE_RED))
+        elif hot or down:
+            p.fillRect(self.rect(), QColor(RULE_STRONG if down else RAISED))
+        p.setPen(QPen(QColor("white" if self.kind == "close" and hot else INK), 1))
+        cx, cy = self.width() // 2, self.height() // 2
+        if self.kind == "min":
+            p.drawLine(cx - 5, cy, cx + 5, cy)
+        elif self.kind == "max":
+            p.drawRect(cx - 5, cy - 5, 10, 10)
+        elif self.kind == "restore":
+            p.drawRect(cx - 5, cy - 3, 8, 8)
+            p.drawPolyline([QPointF(cx - 3, cy - 3), QPointF(cx - 3, cy - 5), QPointF(cx + 5, cy - 5),
+                            QPointF(cx + 5, cy + 3), QPointF(cx + 3, cy + 3)])
+        else:
+            p.setRenderHint(QPainter.RenderHint.Antialiasing)
+            p.drawLine(QPointF(cx - 5, cy - 5), QPointF(cx + 5, cy + 5))
+            p.drawLine(QPointF(cx + 5, cy - 5), QPointF(cx - 5, cy + 5))
+
 
 class PipelineBar(QWidget):
     """Where an answer's time went: reading the screen, the AI, and pasting, as one
     proportional bar. Drawn for the light answer slab."""
 
-    STAGES = (("Read", "#8a99a6"), ("AI", "#3f6482"), ("Paste", SLAB_INK))
+    STAGES = (("Detect", "#8a99a6"), ("AI", "#3f6482"), ("Paste", SLAB_INK))
 
     def __init__(self, parent=None):
         super().__init__(parent)
         self.times = None
         self.summary = ""
         self._grow = 1.0
-        self.spring = Spring(lambda values: self._set_grow(values[0]), 0.6, 0.0, epsilon=0.002, parent=self)
+        self.spring = Spring(lambda values: self._set_grow(values[0]), 0.5, 0.0, epsilon=0.002, parent=self)
         self.spring.jump([1.0])
-        self.face = font("mono", 8)
-        self.setMinimumHeight(40)
+        self.face = font("mono", 7.5)
+        self.setMinimumHeight(34)
 
     def _set_grow(self, value):
         self._grow = max(0.0, value)
@@ -935,13 +902,13 @@ class PipelineBar(QWidget):
         self.update()
 
     def sizeHint(self):
-        return QSize(320, 40)
+        return QSize(320, 34)
 
     def paintEvent(self, event):
         if not self.times:
             return
         p = QPainter(self)
-        bar = QRectF(0, 4, self.width(), 6)
+        bar = QRectF(0, 3, self.width(), 5)
         p.fillRect(bar, QColor("#cdd7df"))
         shown = [(color, t) for (_, color), t in zip(self.STAGES, self.times) if t > 0]
         total = sum(t for _, t in shown) or 1.0
@@ -956,18 +923,18 @@ class PipelineBar(QWidget):
 
         p.setFont(self.face)
         metrics = QFontMetrics(self.face)
-        x, y = 0.0, bar.bottom() + 10
+        x, y = 0.0, bar.bottom() + 8
         for (name, color), t in zip(self.STAGES, self.times):
             p.fillRect(QRectF(x, y + metrics.height() / 2 - 3, 6, 6), QColor(color))
-            text = f"{name.upper()} {t:.2f} s"
+            text = f"{name} {t:.2f} s"
             p.setPen(QColor(SLAB_INK2))
-            p.drawText(QRectF(x + 12, y, metrics.horizontalAdvance(text) + 4, metrics.height()),
+            p.drawText(QRectF(x + 11, y, metrics.horizontalAdvance(text) + 4, metrics.height()),
                        Qt.AlignmentFlag.AlignVCenter, text)
-            x += 12 + metrics.horizontalAdvance(text) + 20
+            x += 11 + metrics.horizontalAdvance(text) + 18
 
 
-def separator():
-    line = QFrame(objectName="sep")
+def separator(vertical=False):
+    line = QFrame(objectName="vsep" if vertical else "sep")
     line.setFrameShape(QFrame.Shape.NoFrame)
     return line
 

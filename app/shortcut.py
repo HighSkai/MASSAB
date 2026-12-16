@@ -11,8 +11,8 @@ import os
 import subprocess
 import sys
 
-APP_DIR = os.path.dirname(os.path.abspath(__file__))
-ROOT = os.path.dirname(APP_DIR)
+from paths import APP_DIR, INSTALLED, ROOT
+
 LINK = os.path.join(ROOT, "MASSAB.lnk")
 
 
@@ -42,9 +42,10 @@ def shortcut_ok():
 
 
 def ensure_shortcut():
-    """Remake the shortcut if it's gone or stale. Never fails the caller."""
+    """Remake the shortcut if it's gone or stale. Never fails the caller. An
+    installed MASSAB has the setup's Start menu shortcut instead."""
     try:
-        if sys.platform == "win32" and not shortcut_ok():
+        if sys.platform == "win32" and not INSTALLED and not shortcut_ok():
             make_shortcut()
     except (OSError, SystemExit, subprocess.SubprocessError):
         pass

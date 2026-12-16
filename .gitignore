@@ -12,6 +12,12 @@ __pycache__/
 app/bin/
 app/models/
 
+# --- Made by installer/build.ps1: the bundle and the setup program -----------
+build/
+dist/
+app/updates/
+app/installed.txt
+
 # --- Per-user files ----------------------------------------------------------
 # Settings, and the shortcut app/shortcut.py makes for this PC.
 app/settings.json

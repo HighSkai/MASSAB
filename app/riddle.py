@@ -718,7 +718,8 @@ class LlamaServer:
         if self.healthy():
             return
         if not os.path.exists(LLAMA_SERVER) or not os.path.exists(self.model):
-            raise FileNotFoundError("The AI isn't installed. Click Install AI, or run: python app\\setup_ai.py")
+            raise FileNotFoundError("The AI isn't installed. Select Install in the status bar, "
+                                    "or run app\\setup_ai.py.")
         self.process = subprocess.Popen(
             [LLAMA_SERVER, "-m", self.model, "--host", "127.0.0.1", "--port", str(self.port),
              "-ngl", "99", "-c", "2048", "-np", "1", "-fa", "on", "--reasoning", "off"],

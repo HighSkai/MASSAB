@@ -185,11 +185,11 @@ class Found:
         problems = ", ".join(f"{source} {reason}" for source, reason in self.failed)
         if not self.items:
             if problems:
-                return f"Lookup failed ({problems}); answering from the fact sheet"
-            return "Found nothing current about it online"
+                return f"Online search failed ({problems}). Answering from game facts."
+            return "Nothing current found online."
         where = ", ".join(self.used)
         age = "" if self.age < 60 else f", from {int(self.age // 60)} min ago"
-        text = f"Live info: {len(self.items)} from {where}{age}"
+        text = f"Found {len(self.items)} online, from {where}{age}"
         return f"{text} ({problems})" if problems else text
 
 
@@ -316,7 +316,7 @@ class LiveInfo:
         waited = bool(fetching)
         if fetching:
             names = ", ".join(dict.fromkeys(job.source for job, _ in fetching))
-            on_status("searching", f"Looking up current info: {names}")
+            on_status("searching", f"Searching online: {names}")
         pending = [future for _, future in fetching if not future.done()]
         deadline = time.monotonic() + self.wait
         while pending and not cancelled() and time.monotonic() < deadline:

@@ -51,7 +51,7 @@ class Options:
     copy_partial: bool = False
     no_copy: bool = False
     no_paste: bool = False
-    paste_window: str = "Roblox"
+    paste_window: str = ""          # "" pastes into whatever window is in front, except MASSAB
     key_delay: float = KEY_DELAY    # seconds after each key of a paste
     verbose: bool = False
     model: str = DEFAULT_MODEL
@@ -161,8 +161,8 @@ class Engine:
         self.emit("error", message=message)
 
     def screen_blocked(self):
-        self.emit("error", message="Windows is blocking screen capture, maybe a lock screen or admin prompt. "
-                                   "Watching picks up again when it's gone.")
+        self.emit("error", message="Windows is blocking screen capture, for example on the lock screen. "
+                                   "MASSAB continues when it's available again.")
 
     def set_system_prompt(self, prompt):
         """Use this prompt from the next riddle on; safe from any thread."""
@@ -183,7 +183,9 @@ class Engine:
                 return "  (copied)"
             if paste_into(self.options.paste_window, self.options.key_delay):
                 return "  (copied and pasted)"
-            return f"  (copied, not pasted: {self.options.paste_window} isn't the active window)"
+            if self.options.paste_window:
+                return f"  (copied, not pasted: {self.options.paste_window} isn't the active window)"
+            return "  (copied, not pasted: MASSAB was the active window)"
 
     # --- what the readers report ----------------------------------------------
 
@@ -209,7 +211,7 @@ class Engine:
         if self.solver:
             self.solver.submit(text, stamp)
         else:
-            self.emit("error", message="A riddle came in, but the AI isn't loaded.")
+            self.emit("error", message="Riddle skipped because the AI is off. Turn it on to answer riddles.")
 
     def on_answer(self, solved, stamp):
         """Runs on the solver's thread."""
@@ -326,8 +328,9 @@ def main():
                     help="update the clipboard with every new word, not just the finished code")
     ap.add_argument("--no-copy", action="store_true", help="never touch the clipboard (also stops pasting)")
     ap.add_argument("--no-paste", action="store_true", help="copy codes but don't paste them")
-    ap.add_argument("--paste-window", default="Roblox",
-                    help='only paste when the active window has exactly this title (default "Roblox")')
+    ap.add_argument("--paste-window", default="",
+                    help="only paste when the active window has exactly this title (default: whichever "
+                         "window is in front)")
     ap.add_argument("--key-delay", type=float, default=KEY_DELAY * 1000,
                     help="milliseconds after each key of a paste (default 15)")
     ap.add_argument("--model", choices=MODELS, default=DEFAULT_MODEL, help="which downloaded model riddles use")

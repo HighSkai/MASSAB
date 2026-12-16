@@ -18,6 +18,7 @@ paste lands there.
 """
 import ctypes
 import itertools
+import os
 import re
 import time
 
@@ -694,10 +695,26 @@ def press_paste(key_delay=KEY_DELAY):
         key(ctrl, key_up)
 
 
-def paste_into(title, key_delay=KEY_DELAY):
-    """Paste the clipboard if the active window is titled exactly this (so a
-    browser tab called "Roblox codes" doesn't count). Returns whether it did."""
-    if active_window().casefold() != title.casefold():
+def own_window_active():
+    """Is one of MASSAB's own windows in front? Pasting there would type into MASSAB."""
+    user32 = ctypes.windll.user32
+    user32.GetForegroundWindow.restype = ctypes.c_void_p
+    hwnd = user32.GetForegroundWindow()
+    if not hwnd:
+        return True     # nothing has focus, so there's nowhere to paste
+    pid = ctypes.c_ulong()
+    user32.GetWindowThreadProcessId(ctypes.c_void_p(hwnd), ctypes.byref(pid))
+    return pid.value == os.getpid()
+
+
+def paste_into(title="", key_delay=KEY_DELAY):
+    """Paste the clipboard into the window in front, unless that's MASSAB.
+    With a title (the command line's --paste-window), only into a window titled
+    exactly that, so a browser tab called "Roblox codes" doesn't count.
+    Returns whether it pasted."""
+    if title and active_window().casefold() != title.casefold():
+        return False
+    if own_window_active():
         return False
     press_paste(key_delay)
     return True
